@@ -4,7 +4,7 @@ This workflow builds a selected RS-Key firmware configuration and packages a Win
 
 ## 1. Choose the build before starting the Action
 
-Open the repository's **Actions** tab, select **RP2350-One Windows signing kit**, then click **Run workflow**. The manual form exposes the hardware and firmware build settings before the run starts.
+Open the repository's **Actions** tab, select **RP2350-One Windows signing kit**, then click **Run workflow**. After this change is merged, GitHub's **Use workflow from** selector defaults to the repository's default branch, `main`; before the merge, choose `rp2350-windows-signing-main-default` or `setup/windows-rp2350-one-signing` to test the updated workflow. The manual form exposes the hardware and firmware build settings before the run starts.
 
 The default selections are:
 
@@ -89,7 +89,7 @@ Keys: `FAKE_MKEK`, `FAKE_DEVK`. Each value must be exactly 64 hexadecimal digits
 
 The complete parameter descriptions and valid ranges are in [Build options](build.md). The workflow validates the JSON keys, converts checked features into Cargo's comma-separated `FEATURES` value, and records the selected configuration in `build-config.json` inside the downloaded kit. Test-only OTP substitute values are redacted from that metadata.
 
-When this branch is pushed, the workflow also runs automatically with the same defaults: `BOARD=waveshare-one`, `VIDPID=Yubikey5`, and all feature checkboxes unchecked (empty `FEATURES`).
+When `main` or `setup/windows-rp2350-one-signing` is pushed, the workflow also runs automatically with the same defaults: `BOARD=waveshare-one`, `VIDPID=Yubikey5`, and all feature checkboxes unchecked (empty `FEATURES`).
 
 ## 2. Get the kit
 
