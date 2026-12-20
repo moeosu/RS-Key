@@ -1,0 +1,185 @@
+name: RP2350-One Windows signing kit
+
+on:
+  push:
+    branches:
+      - setup/windows-rp2350-one-signing
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rp2350-one-windows-signing-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-firmware:
+    name: Build unsigned RP2350-One images
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      - name: Build Waveshare RP2350-One firmware and wipe utility
+        run: |
+          nix develop -c bash -euo pipefail -c '
+            export BOARD=waveshare-one
+            bash scripts/build.sh
+            cargo build --locked --release -p rsk-wipe
+          '
+
+      - name: Stage and checksum unsigned images
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          test -s target/trustzone/combined.elf
+          test -s target/trustzone/combined.uf2
+          test -s target/thumbv8m.main-none-eabihf/release/rsk-wipe
+          cp target/trustzone/combined.elf dist/firmware.elf
+          cp target/trustzone/combined.uf2 dist/firmware.uf2
+          cp target/thumbv8m.main-none-eabihf/release/rsk-wipe dist/rsk-wipe.elf
+          (cd dist && sha256sum firmware.elf firmware.uf2 rsk-wipe.elf > SHA256SUMS)
+
+      - name: Upload unsigned images
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rp2350-one-unsigned
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  build-windows-picotool:
+    name: Build patched Windows picotool
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - name: Checkout RS-Key sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build picotool with ECDSA fix and regression tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sdkDir = Join-Path $env:RUNNER_TEMP "pico-sdk"
+          $toolDir = Join-Path $env:RUNNER_TEMP "picotool"
+          $buildDir = Join-Path $toolDir "build"
+
+          git clone --depth 1 --branch 2.3.1 https://github.com/raspberrypi/pico-sdk.git $sdkDir
+          if ($LASTEXITCODE -ne 0) { throw "Could not clone pico-sdk 2.3.1." }
+          git -C $sdkDir submodule update --init lib/mbedtls
+          if ($LASTEXITCODE -ne 0) { throw "Could not initialize the pico-sdk mbedtls submodule." }
+
+          git clone --depth 1 --branch 2.3.1 --recurse-submodules https://github.com/raspberrypi/picotool.git $toolDir
+          if ($LASTEXITCODE -ne 0) { throw "Could not clone picotool 2.3.1." }
+          git -C $toolDir apply "$env:GITHUB_WORKSPACE\nix\picotool-ecdsa.patch"
+          if ($LASTEXITCODE -ne 0) { throw "The RS-Key ECDSA patch did not apply to picotool 2.3.1." }
+
+          Copy-Item "$env:GITHUB_WORKSPACE\nix\picotool-signature-tests.c" "$toolDir\rsk-signature-tests.c"
+          $testSource = Get-Content "$toolDir\rsk-signature-tests.c" -Raw
+          $testSource = $testSource.Replace("#include <stdio.h>", "#include <stdio.h>" + [Environment]::NewLine + "#include <stdlib.h>")
+          Set-Content -Path "$toolDir\rsk-signature-tests.c" -Value $testSource -Encoding ascii
+          Add-Content -Path "$toolDir\CMakeLists.txt" -Value @'
+
+          add_executable(rsk-signature-tests rsk-signature-tests.c)
+          target_link_libraries(rsk-signature-tests PRIVATE bintool)
+          '@
+
+          $cmakeArgs = @(
+            "-S", $toolDir,
+            "-B", $buildDir,
+            "-G", "Visual Studio 17 2022",
+            "-A", "x64",
+            "-DPICO_SDK_PATH=$sdkDir",
+            "-DPICOTOOL_NO_LIBUSB=ON",
+            "-DUSE_PRECOMPILED=ON",
+            "-DCMAKE_BUILD_TYPE=Release"
+          )
+          & cmake @cmakeArgs
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure failed." }
+
+          cmake --build $buildDir --config Release --target picotool rsk-signature-tests --parallel 2
+          if ($LASTEXITCODE -ne 0) { throw "Windows picotool build failed." }
+
+          $testExe = Join-Path $buildDir "Release\rsk-signature-tests.exe"
+          $picotoolExe = Join-Path $buildDir "Release\picotool.exe"
+          if (-not (Test-Path $testExe)) { throw "Signature regression test executable was not produced." }
+          if (-not (Test-Path $picotoolExe)) { throw "picotool.exe was not produced." }
+
+          & $testExe
+          if ($LASTEXITCODE -ne 0) { throw "ECDSA DER/RAW regression tests failed." }
+
+          $sealHelp = & $picotoolExe help seal 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0 -or $sealHelp -notmatch "--sign" -or $sealHelp -notmatch "--hash") {
+            throw "The built picotool does not expose signing and hashing support."
+          }
+
+          & $picotoolExe version
+          if ($LASTEXITCODE -ne 0) { throw "picotool version check failed." }
+
+          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\dist" | Out-Null
+          Copy-Item $picotoolExe "$env:GITHUB_WORKSPACE\dist\picotool.exe"
+
+      - name: Upload Windows picotool
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-picotool
+          path: dist/picotool.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  assemble-kit:
+    name: Assemble Windows signing kit
+    needs:
+      - build-firmware
+      - build-windows-picotool
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download unsigned images
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rp2350-one-unsigned
+          path: downloaded/firmware
+
+      - name: Download Windows picotool
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-picotool
+          path: downloaded/picotool
+
+      - name: Assemble and checksum kit
+        run: |
+          set -euo pipefail
+          kit="dist/RS-Key-RP2350-One-Windows-Signing-Kit"
+          mkdir -p "$kit/scripts"
+          cp downloaded/firmware/* "$kit/"
+          cp downloaded/picotool/picotool.exe "$kit/picotool.exe"
+          cp scripts/New-RSKey-SigningKey.ps1 "$kit/scripts/"
+          cp scripts/Sign-RSKey-RP2350-One.ps1 "$kit/scripts/"
+          cp docs/Windows-RP2350-One-Signing.md "$kit/README.md"
+          (cd dist && zip -qr RS-Key-RP2350-One-Windows-Signing-Kit.zip RS-Key-RP2350-One-Windows-Signing-Kit)
+          (cd dist && sha256sum RS-Key-RP2350-One-Windows-Signing-Kit.zip > RS-Key-RP2350-One-Windows-Signing-Kit.zip.sha256)
+
+      - name: Upload Windows signing kit
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: RS-Key RP2350-One Windows signing kit
+          path: |
+            dist/RS-Key-RP2350-One-Windows-Signing-Kit.zip
+            dist/RS-Key-RP2350-One-Windows-Signing-Kit.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
