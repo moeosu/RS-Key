@@ -95,7 +95,7 @@ When this branch is pushed, the workflow also runs automatically with the same d
 
 After all three jobs succeed, open the run and download the artifact **RS-Key Windows signing kit**. Extract the ZIP. It contains `firmware.elf`, `firmware.uf2`, `rsk-wipe.elf`, `build-config.json`, `picotool.exe`, and the PowerShell scripts.
 
-The kit now packages a Windows `picotool.exe` built with libusb USB support, plus `libusb-1.0.dll`, and the RS-Key host CLI source. The Windows runner verifies that `picotool help load` is available and that the version output does not report a no-USB build. USB access still depends on a compatible Windows driver for the RP2350 BOOTSEL interface.
+The kit now packages a Windows `picotool.exe` built with libusb USB support, plus `libusb-1.0.dll`, and the RS-Key host CLI source. The Windows runner verifies that `picotool help load` is available and that the version output does not report a no-USB build. USB access still depends on a compatible WinUSB/libusb driver binding for the RP2350 BOOTSEL interface; the kit does not install or change Windows device drivers.
 
 ## 3. Generate the signing key on Windows 10
 
@@ -122,7 +122,7 @@ The script signs the combined TrustZone ELF produced for the selected board/conf
 
 Use `-Major`, `-Minor`, and, only when following the device's anti-rollback plan, `-Rollback` to set explicit metadata. Do not guess a rollback value.
 
-## 5. Install the Windows host CLI\n\nThe kit includes the `host-tools` Python package source. Install Python 3.10 or newer with the Python Launcher (`py.exe`), connect to the internet for the Python dependencies, then run:\n\n```powershell\nSet-ExecutionPolicy -Scope Process Bypass\n.\\scripts\\Install-RSKey-HostTools.ps1\n```\n\nThis creates a local `.rsk-venv` in the extracted kit and a `rsk.cmd` launcher. The launcher adds the kit directory to `PATH`, so the bundled USB-enabled `picotool.exe` is found by the CLI. Check the CLI with `.\\rsk.cmd --help`. This installer does not communicate with the board or write OTP.\n\n## 6. Important device-state notes
+## 5. Install the Windows host CLI\n\nThe kit includes the `host-tools` Python package source. Install Python 3.12 with the Python Launcher (`py.exe`), connect to the internet for the Python dependencies, then run:\n\n```powershell\nSet-ExecutionPolicy -Scope Process Bypass\n.\\scripts\\Install-RSKey-HostTools.ps1\n```\n\nThis creates a local `.rsk-venv` in the extracted kit and a `rsk.cmd` launcher. The launcher adds the kit directory to `PATH`, so the bundled USB-enabled `picotool.exe` is found by the CLI. Check the CLI with `.\\rsk.cmd --help`. This installer does not communicate with the board or write OTP.\n\n## 6. Important device-state notes
 
 - Signing files does not enable Secure Boot and does not write OTP fuses.
 - Do not run provisioning or fuse-writing commands until you have read [Production setup](production.md) in full, backed up the signing key, and verified recovery images.
