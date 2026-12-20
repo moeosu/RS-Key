@@ -1,19 +1,80 @@
-# Windows signing kit — Waveshare RP2350-One
+# RS-Key Windows signing kit — configurable RP2350 builds
 
-This kit is built by GitHub Actions for the **Waveshare RP2350-One (RP2350, 4 MiB flash)**. The cloud build produces unsigned firmware and a matching `rsk-wipe` ELF. Windows receives a locally runnable, ECDSA-patched `picotool.exe`.
+This workflow builds a selected RS-Key firmware configuration and packages a Windows `picotool.exe` for local Secure Boot signing. Firmware is compiled in GitHub Actions; the private signing key is generated and kept on the Windows PC.
 
-## 1. Get the kit
+## 1. Choose the build before starting the Action
 
-The workflow runs automatically when this branch is updated:
+Open the repository's **Actions** tab, select **RS-Key configurable Windows signing kit**, then click **Run workflow**. The manual form exposes the hardware and firmware build settings before the run starts.
 
-- Repository: https://github.com/moeosu/RS-Key
-- Open **Actions** and select **RP2350-One Windows signing kit**.
-- Open the run for branch `setup/windows-rp2350-one-signing`.
-- Download the artifact **RS-Key RP2350-One Windows signing kit** and extract the ZIP.
+The default selections are:
 
-The package contains `firmware.elf`, `firmware.uf2`, `rsk-wipe.elf`, `picotool.exe`, and two PowerShell scripts. The packaged `picotool.exe` is built without USB device commands; it supports offline sealing, hashing, conversion and image inspection, not flashing.
+| Input | Default |
+|---|---|
+| `BOARD` | `waveshare-one` |
+| `VIDPID` | `Yubikey5` |
+| `FEATURES` | empty (no opt-in Cargo features) |
+| No default features | off |
+| Partition table | on (recommended) |
 
-## 2. Generate the signing key on Windows 10
+The workflow also accepts all documented board-specific compile-time environment parameters through grouped JSON inputs. Enter a JSON object in the relevant field; omit keys to retain the board or firmware default. Values may be JSON strings, numbers or booleans.
+
+### USB settings JSON
+
+Keys: `USB_VID`, `USB_PID`, `USB_MANUFACTURER`, `USB_PRODUCT`.
+
+Example:
+
+```json
+{"USB_VID":"0x1050","USB_PID":"0x0407","USB_PRODUCT":"RS-Key compatible"}
+```
+
+Explicit USB values override the selected `VIDPID` preset.
+
+### Firmware and memory JSON
+
+Keys: `FW_VERSION`, `XOSC_DELAY_MULT`, `FLASH_SIZE`, `KVMAIN`.
+
+Example:
+
+```json
+{"FW_VERSION":"5.8.0","XOSC_DELAY_MULT":128,"FLASH_SIZE":"4M","KVMAIN":"1408K"}
+```
+
+Keep flash geometry consistent with the target board and with any previously provisioned device.
+
+### LED JSON
+
+Keys: `LED_KIND`, `LED_PIN`, `LED_ORDER`, `LED_POWER_PIN`, `MAX_LEDS`, `LED_IDLE_MS`, `LED_PROCESSING_MS`, `LED_TOUCH_MS`, `LED_BOOT_MS`, `USR_LED_PIN`, `USR_LED_ACTIVE_HIGH`.
+
+Timing values use the documented `ON,OFF` millisecond form, for example `"LED_TOUCH_MS":"1000,100"`.
+
+### Physical presence and wake JSON
+
+Keys: `PRESENCE_PIN`, `PRESENCE_ACTIVE_HIGH`, `WAKE_PIN`, `WAKE_ACTIVE_HIGH`.
+
+### Display JSON
+
+Keys: `PK_DISPLAY_SPI_FREQ_HZ`, `PK_DISPLAY_CS`, `PK_DISPLAY_DC`, `PK_DISPLAY_RST`, `PK_DISPLAY_BL_PIN`, `PK_DISPLAY_BL_PWM_SLICE`, `PK_DISPLAY_BL_PWM_CHANNEL`, `DISPLAY_TP_CHIP`, `PK_DISPLAY_TP_RST`, `PK_DISPLAY_I2C_FREQ_HZ`, `PK_DISPLAY_INVERT_COLORS`, `PK_DISPLAY_COLOR_ORDER`.
+
+Use the `display` feature as well as a compatible display board. The documented touch-controller values are `cst328` and `cst3530`.
+
+### Test-only OTP JSON
+
+Keys: `FAKE_MKEK`, `FAKE_DEVK`. Each value must be exactly 64 hexadecimal digits.
+
+**Test only:** these substitute values are embedded in the firmware image. Never enter real device secrets or production OTP values here. Leave this field as `{}` for normal builds.
+
+The complete parameter descriptions and valid ranges are in [Build options](build.md). The workflow validates the JSON keys and records the selected configuration in `build-config.json` inside the downloaded kit. Test-only OTP substitute values are redacted from that metadata.
+
+When this branch is pushed, the workflow also runs automatically with the same defaults: `BOARD=waveshare-one`, `VIDPID=Yubikey5`, and empty `FEATURES`.
+
+## 2. Get the kit
+
+After all three jobs succeed, open the run and download the artifact **RS-Key Windows signing kit**. Extract the ZIP. It contains `firmware.elf`, `firmware.uf2`, `rsk-wipe.elf`, `build-config.json`, `picotool.exe`, and the PowerShell scripts.
+
+The packaged `picotool.exe` is built without USB device commands. It supports offline sealing, hashing, conversion and image inspection, not flashing.
+
+## 3. Generate the signing key on Windows 10
 
 Install OpenSSL 3 for Windows and make sure `openssl.exe` is on `PATH`. Open PowerShell in the extracted kit directory and run:
 
@@ -24,9 +85,9 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 The script creates `%USERPROFILE%\.rs-key-secrets\rp2350-one\secure_boot_key.pem` and `secure_boot_pub.pem`.
 
-The private PEM is intentionally generated locally. The current picotool signing path expects an unencrypted PEM, so protect it with BitLocker, limit access to your Windows account, and keep an offline backup. **Never put the private key in the repository, GitHub Actions secrets, workflow artifacts, or a cloud drive.**
+The private PEM is intentionally generated locally. The current picotool signing path expects an unencrypted PEM, so protect it with BitLocker, limit access to your Windows account, and keep an offline backup. **Never put the private key in the repository, GitHub Actions inputs/secrets, workflow artifacts, or a cloud drive.**
 
-## 3. Sign locally
+## 4. Sign locally
 
 From the extracted kit directory:
 
@@ -34,16 +95,16 @@ From the extracted kit directory:
 .\scripts\Sign-RSKey-RP2350-One.ps1 -PrivateKey "$HOME\.rs-key-secrets\rp2350-one\secure_boot_key.pem"
 ```
 
-The default command signs the combined firmware ELF and matching `rsk-wipe` ELF with image version 1.0 and omits rollback metadata. It writes signed ELF/UF2 files and `otp_secureboot.json` into `signed\`, inspects both UF2 files, and writes SHA-256 checksums.
+The script signs the combined TrustZone ELF produced for the selected board/configuration and the matching `rsk-wipe` ELF with image version 1.0 and omits rollback metadata. It writes signed ELF/UF2 files and `otp_secureboot.json` into `signed\`, inspects both UF2 files, and writes SHA-256 checksums.
 
 Use `-Major`, `-Minor`, and, only when following the device's anti-rollback plan, `-Rollback` to set explicit metadata. Do not guess a rollback value.
 
-## 4. Important device-state notes
+## 5. Important device-state notes
 
-- Secure Boot is currently **not enabled** on your board. Signing files does not enable it and does not write OTP fuses.
-- Do not run provisioning or fuse-writing commands until you have read [Production setup](https://github.com/moeosu/RS-Key/blob/main/docs/production.md) in full, backed up the signing key, and verified recovery images.
+- Signing files does not enable Secure Boot and does not write OTP fuses.
+- Do not run provisioning or fuse-writing commands until you have read [Production setup](production.md) in full, backed up the signing key, and verified recovery images.
 - Keep the unsigned originals too.
 - `rsk-wipe-signed.uf2` is a flash-erasing utility. Do not load it unless you deliberately intend to erase the device.
-- The workflow never receives your private key and does not sign in the cloud. Signing happens only on your Windows PC.
+- The workflow never receives your private signing key and does not sign in the cloud. Signing happens only on your Windows PC.
 
-For board wiring and the 4 MiB layout, see [Hardware](https://github.com/moeosu/RS-Key/blob/main/docs/hardware.md).
+For board wiring and supported hardware settings, see [Hardware](hardware.md).
