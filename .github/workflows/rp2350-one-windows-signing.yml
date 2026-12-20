@@ -491,6 +491,13 @@ jobs:
           if (-not (Test-Path $testExe)) { throw "Signature regression test executable was not produced." }
           if (-not (Test-Path $picotoolExe)) { throw "picotool.exe was not produced." }
 
+          # picotool dynamically imports libusb-1.0.dll. Windows searches the
+          # executable directory when loading a process, so stage the runtime
+          # DLL beside picotool before running any CLI capability checks.
+          $picotoolRuntimeDll = Join-Path (Split-Path -Parent $picotoolExe) "libusb-1.0.dll"
+          Copy-Item -LiteralPath $libusbDll -Destination $picotoolRuntimeDll -Force
+          if (-not (Test-Path $picotoolRuntimeDll)) { throw "Could not stage the libusb runtime beside picotool.exe." }
+
           & $testExe
           if ($LASTEXITCODE -ne 0) { throw "ECDSA DER/RAW regression tests failed." }
 
