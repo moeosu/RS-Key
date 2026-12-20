@@ -85,15 +85,15 @@ jobs:
           $wrapperPath = Join-Path $toolDir "bintool\mbedtls_wrapper.c"
           $wrapperSource = Get-Content -LiteralPath $wrapperPath -Raw
           $wrapperEdits = @(
-            @("if (r[i] != 0) {", "if (r[i] != 0 || (r[i + 1] & 0x80)) {"),
-            @("if (s[i] != 0) {", "if (s[i] != 0 || (s[i + 1] & 0x80)) {"),
-            @("memcpy(r + (32 - b2), sig->der + 4, (32 - b2));", "memcpy(r + (32 - b2), sig->der + 4, b2);"),
-            @("memcpy(s + (32 - b3), sig->der + 6 + b2, (32 - b3));", "memcpy(s + (32 - b3), sig->der + 6 + b2, b3);")
+            [pscustomobject]@{ Old = "if (r[i] != 0) {"; New = "if (r[i] != 0 || (r[i + 1] & 0x80)) {" },
+            [pscustomobject]@{ Old = "if (s[i] != 0) {"; New = "if (s[i] != 0 || (s[i + 1] & 0x80)) {" },
+            [pscustomobject]@{ Old = "memcpy(r + (32 - b2), sig->der + 4, (32 - b2));"; New = "memcpy(r + (32 - b2), sig->der + 4, b2);" },
+            [pscustomobject]@{ Old = "memcpy(s + (32 - b3), sig->der + 6 + b2, (32 - b3));"; New = "memcpy(s + (32 - b3), sig->der + 6 + b2, b3);" }
           )
           foreach ($edit in $wrapperEdits) {
-            $matches = [regex]::Matches($wrapperSource, [regex]::Escape($edit[0]))
-            if ($matches.Count -ne 1) { throw "Expected exactly one picotool source match for: $($edit[0]) (found $($matches.Count))." }
-            $wrapperSource = $wrapperSource.Replace($edit[0], $edit[1])
+            $matches = [regex]::Matches($wrapperSource, [regex]::Escape($edit.Old))
+            if ($matches.Count -ne 1) { throw "Expected exactly one picotool source match for: $($edit.Old) (found $($matches.Count))." }
+            $wrapperSource = $wrapperSource.Replace($edit.Old, $edit.New)
           }
           [IO.File]::WriteAllText($wrapperPath, $wrapperSource, [Text.UTF8Encoding]::new($false))
 
