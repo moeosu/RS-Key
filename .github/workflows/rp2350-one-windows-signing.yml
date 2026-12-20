@@ -3,7 +3,7 @@ name: RP2350-One Windows signing kit
 on:
   push:
     branches:
-      - setup/windows-rp2350-one-signing
+      - windows-rp2350-one-signing
   workflow_dispatch:
     inputs:
       board:
@@ -173,10 +173,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Require a supported branch for manual runs
-        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/setup/windows-rp2350-one-signing' && github.ref != 'refs/heads/main'
+      - name: Require the Windows signing branch for manual runs
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/windows-rp2350-one-signing'
         run: |
-          echo "::error::Select main or setup/windows-rp2350-one-signing in the Use workflow from selector."
+          echo "::error::Select windows-rp2350-one-signing in the Use workflow from selector."
           exit 1
 
       - name: Validate build inputs and record configuration
