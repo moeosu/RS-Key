@@ -473,9 +473,12 @@ jobs:
             "-DPICOTOOL_NO_LIBUSB=OFF",
             "-DLIBUSB_INCLUDE_DIR=$libusbInclude",
             "-DLIBUSB_LIBRARIES=$libusbImport",
-            "-DPICOTOOL_LIBUSB_ALLOW_DLL=ON",
             "-DUSE_PRECOMPILED=ON",
-            "-DCMAKE_BUILD_TYPE=Release"
+            "-DCMAKE_BUILD_TYPE=Release",
+            # picotool 2.3.1 chooses the first multi-config entry for its
+            # imported otp_header_parse tool. Restrict the VS generator to
+            # Release so that path matches the ExternalProject output.
+            "-DCMAKE_CONFIGURATION_TYPES=Release"
           )
           & cmake @cmakeArgs
           if ($LASTEXITCODE -ne 0) { throw "CMake configure failed." }
