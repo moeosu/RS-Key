@@ -104,10 +104,13 @@ jobs:
           if ($matches.Count -ne 1) { throw "Expected exactly one uninitialized signature_t declaration (found $($matches.Count))." }
           $bintoolSource = $bintoolSource.Replace($sigDeclaration, "        signature_t sig{};")
           $verifyLine = "        uint32_t err = verify_signature_secp256k1(&sig, &public_key, &sha256);"
-          $matches = [regex]::Matches($bintoolSource, [regex]::Escape($verifyLine))
-          if ($matches.Count -ne 1) { throw "Expected exactly one signature verification call (found $($matches.Count))." }
+          $verifyPattern = '        dumper\("SIG", sig\);(?:\r?\n){2}        uint32_t err = verify_signature_secp256k1\(&sig, &public_key, &sha256\);'
+          $verifyMatches = [regex]::Matches($bintoolSource, $verifyPattern)
+          if ($verifyMatches.Count -ne 1) { throw "Expected exactly one signing-flow verification block (found $($verifyMatches.Count))." }
+          $verifyBlock = $verifyMatches[0].Value
           $insertion = "        // Verify the raw signature that is published, not the cached DER." + [Environment]::NewLine + "        sig.der_len = 0;" + [Environment]::NewLine + $verifyLine
-          $bintoolSource = $bintoolSource.Replace($verifyLine, $insertion)
+          $updatedVerifyBlock = $verifyBlock.Replace($verifyLine, $insertion)
+          $bintoolSource = $bintoolSource.Replace($verifyBlock, $updatedVerifyBlock)
           [IO.File]::WriteAllText($bintoolPath, $bintoolSource, [Text.UTF8Encoding]::new($false))
 
           Copy-Item "$env:GITHUB_WORKSPACE\nix\picotool-signature-tests.c" "$toolDir\rsk-signature-tests.c"
