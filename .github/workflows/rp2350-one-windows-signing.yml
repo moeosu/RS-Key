@@ -1,4 +1,4 @@
-name: RS-Key configurable Windows signing kit
+name: RP2350-One Windows signing kit
 
 on:
   push:
@@ -102,6 +102,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Require the signing-kit branch for manual runs
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/setup/windows-rp2350-one-signing'
+        run: |
+          echo "::error::Select branch setup/windows-rp2350-one-signing in the Use workflow from selector."
+          exit 1
 
       - name: Validate build inputs and record configuration
         env:
