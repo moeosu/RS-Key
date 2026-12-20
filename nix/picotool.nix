@@ -14,8 +14,12 @@ pkgs.picotool.overrideAttrs (old: {
 
     substituteInPlace bintool/bintool.cpp \
       --replace-fail '        signature_t sig;' '        signature_t sig{};' \
-      --replace-fail '        uint32_t err = verify_signature_secp256k1(&sig, &public_key, &sha256);' \
-'        // Verify the raw signature that is published, not the cached DER.
+      --replace-fail '        dumper("SIG", sig);
+
+        uint32_t err = verify_signature_secp256k1(&sig, &public_key, &sha256);' \
+'        dumper("SIG", sig);
+
+        // Verify the raw signature that is published, not the cached DER.
         sig.der_len = 0;
         uint32_t err = verify_signature_secp256k1(&sig, &public_key, &sha256);'
 
