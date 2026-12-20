@@ -4,7 +4,7 @@ This workflow builds a selected RS-Key firmware configuration and packages a Win
 
 ## 1. Choose the build before starting the Action
 
-Open the repository's **Actions** tab, select **RS-Key configurable Windows signing kit**, then click **Run workflow**. The manual form exposes the hardware and firmware build settings before the run starts.
+Open the repository's **Actions** tab, select **RP2350-One Windows signing kit**, then click **Run workflow**. The manual form exposes the hardware and firmware build settings before the run starts.
 
 The default selections are:
 
@@ -12,9 +12,34 @@ The default selections are:
 |---|---|
 | `BOARD` | `waveshare-one` |
 | `VIDPID` | `Yubikey5` |
-| `FEATURES` | empty (no opt-in Cargo features) |
+| Cargo feature checkboxes | all unchecked (empty `FEATURES`) |
 | No default features | off |
 | Partition table | on (recommended) |
+
+### Cargo feature checkboxes
+
+Every feature has its own checkbox in the **Run workflow** form. Selected checkboxes are combined into the `FEATURES` list; leave them all unchecked for the default build.
+
+| Checkbox | Cargo feature |
+|---|---|
+| Advertise PQC algorithms | `advertise-pqc` |
+| Strong PIN policy | `strong-pin` |
+| Token2 PIN+ policy | `pinplus` |
+| FIPS-style profile | `fips-profile` |
+| Always require user verification | `always-uv` |
+| Strict physical presence | `strict-up` |
+| Strict configuration writes | `strict-config` |
+| CTAP largeBlob extension | `largeblob-ext` |
+| Trusted display | `display` |
+| Experimental previewSign | `preview-sign` |
+| No-touch test mode | `no-touch` |
+| FIDO conformance profile | `fido-conformance` |
+| Enterprise attestation conformance RP ID | `ea-conformance-rpid` |
+| Primitive benchmark commands (test only) | `bench` |
+| Key-generation benchmark commands (test only) | `keygen-bench` |
+| Core 1 statistics commands (test only) | `core1-stats` |
+
+Some options have interactions: `pinplus` takes precedence over `strong-pin`; `fido-conformance` includes `strict-up`; and `ea-conformance-rpid` also enables the FIDO conformance profile. `display` requires compatible display hardware and `LED_KIND=none`. `no-touch` and the benchmark features are intended for testing, not normal deployment. For details, see [Build options](build.md).
 
 The workflow also accepts all documented board-specific compile-time environment parameters through grouped JSON inputs. Enter a JSON object in the relevant field; omit keys to retain the board or firmware default. Values may be JSON strings, numbers or booleans.
 
@@ -42,15 +67,13 @@ Example:
 
 Keep flash geometry consistent with the target board and with any previously provisioned device.
 
-### LED JSON
+### Board I/O JSON
 
-Keys: `LED_KIND`, `LED_PIN`, `LED_ORDER`, `LED_POWER_PIN`, `MAX_LEDS`, `LED_IDLE_MS`, `LED_PROCESSING_MS`, `LED_TOUCH_MS`, `LED_BOOT_MS`, `USR_LED_PIN`, `USR_LED_ACTIVE_HIGH`.
+The combined `board_io_settings_json` field accepts LED, physical-presence and wake settings.
+
+Keys: `LED_KIND`, `LED_PIN`, `LED_ORDER`, `LED_POWER_PIN`, `MAX_LEDS`, `LED_IDLE_MS`, `LED_PROCESSING_MS`, `LED_TOUCH_MS`, `LED_BOOT_MS`, `USR_LED_PIN`, `USR_LED_ACTIVE_HIGH`, `PRESENCE_PIN`, `PRESENCE_ACTIVE_HIGH`, `WAKE_PIN`, `WAKE_ACTIVE_HIGH`.
 
 Timing values use the documented `ON,OFF` millisecond form, for example `"LED_TOUCH_MS":"1000,100"`.
-
-### Physical presence and wake JSON
-
-Keys: `PRESENCE_PIN`, `PRESENCE_ACTIVE_HIGH`, `WAKE_PIN`, `WAKE_ACTIVE_HIGH`.
 
 ### Display JSON
 
@@ -64,9 +87,9 @@ Keys: `FAKE_MKEK`, `FAKE_DEVK`. Each value must be exactly 64 hexadecimal digits
 
 **Test only:** these substitute values are embedded in the firmware image. Never enter real device secrets or production OTP values here. Leave this field as `{}` for normal builds.
 
-The complete parameter descriptions and valid ranges are in [Build options](build.md). The workflow validates the JSON keys and records the selected configuration in `build-config.json` inside the downloaded kit. Test-only OTP substitute values are redacted from that metadata.
+The complete parameter descriptions and valid ranges are in [Build options](build.md). The workflow validates the JSON keys, converts checked features into Cargo's comma-separated `FEATURES` value, and records the selected configuration in `build-config.json` inside the downloaded kit. Test-only OTP substitute values are redacted from that metadata.
 
-When this branch is pushed, the workflow also runs automatically with the same defaults: `BOARD=waveshare-one`, `VIDPID=Yubikey5`, and empty `FEATURES`.
+When this branch is pushed, the workflow also runs automatically with the same defaults: `BOARD=waveshare-one`, `VIDPID=Yubikey5`, and all feature checkboxes unchecked (empty `FEATURES`).
 
 ## 2. Get the kit
 
