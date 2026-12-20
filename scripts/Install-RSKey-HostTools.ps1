@@ -7,13 +7,13 @@ $kitRoot = Split-Path -Parent $PSScriptRoot
 $hostTools = Join-Path $kitRoot "host-tools"
 $venv = Join-Path $kitRoot ".rsk-venv"
 if (-not (Get-Command py.exe -ErrorAction SilentlyContinue)) {
-    throw "Python Launcher (py.exe) is required. Install Python 3.10 or newer from python.org and enable the launcher."
+    throw "Python Launcher (py.exe) is required. Install Python 3.12 from python.org and enable the launcher."
 }
 if (-not (Test-Path (Join-Path $hostTools "pyproject.toml"))) {
     throw "Bundled host-tools source is missing: $hostTools"
 }
 if (-not (Test-Path $venv)) {
-    & py.exe -3 -m venv $venv
+    & py.exe -3.12 -m venv $venv
     if ($LASTEXITCODE -ne 0) { throw "Could not create the RS-Key CLI virtual environment." }
 }
 $python = Join-Path $venv "Scripts\python.exe"
