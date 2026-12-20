@@ -39,11 +39,86 @@ on:
           - Nitro3
           - Gnuk
           - GnuPG
-      features:
-        description: Comma-separated Cargo features (FEATURES); leave blank for no opt-in features
-        type: string
+      feature_advertise_pqc:
+        description: 'Advertise ML-DSA-87/-65/-44 algorithms in FIDO getInfo'
+        type: boolean
         required: false
-        default: ''
+        default: false
+      feature_strong_pin:
+        description: 'Require a six-character minimum FIDO PIN and reject common patterns'
+        type: boolean
+        required: false
+        default: false
+      feature_pinplus:
+        description: 'Use Token2 PIN+ complexity rules (takes precedence over strong-pin)'
+        type: boolean
+        required: false
+        default: false
+      feature_fips_profile:
+        description: 'Enable the FIPS-style restrictions profile'
+        type: boolean
+        required: false
+        default: false
+      feature_always_uv:
+        description: 'Enable CTAP alwaysUv by default'
+        type: boolean
+        required: false
+        default: false
+      feature_strict_up:
+        description: 'Require physical presence for silent getAssertion probes'
+        type: boolean
+        required: false
+        default: false
+      feature_strict_config:
+        description: 'Require authorization for protected configuration writes'
+        type: boolean
+        required: false
+        default: false
+      feature_largeblob_ext:
+        description: 'Enable the CTAP 2.3 per-credential largeBlob extension'
+        type: boolean
+        required: false
+        default: false
+      feature_display:
+        description: 'Enable trusted display and local PIN entry (requires compatible display hardware)'
+        type: boolean
+        required: false
+        default: false
+      feature_preview_sign:
+        description: 'Enable the experimental previewSign extension'
+        type: boolean
+        required: false
+        default: false
+      feature_no_touch:
+        description: 'Auto-confirm physical presence for automated tests only'
+        type: boolean
+        required: false
+        default: false
+      feature_fido_conformance:
+        description: 'Enable the FIDO conformance profile, including strict-up'
+        type: boolean
+        required: false
+        default: false
+      feature_ea_conformance_rpid:
+        description: 'Enable enterprise-attestation conformance RP ID and FIDO conformance'
+        type: boolean
+        required: false
+        default: false
+      feature_bench:
+        description: 'Enable primitive benchmark vendor commands (test only)'
+        type: boolean
+        required: false
+        default: false
+      feature_keygen_bench:
+        description: 'Enable key-generation benchmark vendor commands (test only)'
+        type: boolean
+        required: false
+        default: false
+      feature_core1_stats:
+        description: 'Enable Core 1 statistics vendor commands (test only)'
+        type: boolean
+        required: false
+        default: false
       no_default_features:
         description: Pass --no-default-features to the firmware builder
         type: boolean
@@ -64,13 +139,8 @@ on:
         type: string
         required: false
         default: '{}'
-      led_settings_json:
-        description: 'Optional JSON object: LED_KIND, LED_PIN, LED_ORDER, LED_POWER_PIN, MAX_LEDS, LED_IDLE_MS, LED_PROCESSING_MS, LED_TOUCH_MS, LED_BOOT_MS, USR_LED_PIN, USR_LED_ACTIVE_HIGH'
-        type: string
-        required: false
-        default: '{}'
-      presence_settings_json:
-        description: 'Optional JSON object: PRESENCE_PIN, PRESENCE_ACTIVE_HIGH, WAKE_PIN, WAKE_ACTIVE_HIGH'
+      board_io_settings_json:
+        description: 'Optional JSON object: LED_KIND, LED_PIN, LED_ORDER, LED_POWER_PIN, MAX_LEDS, LED_IDLE_MS, LED_PROCESSING_MS, LED_TOUCH_MS, LED_BOOT_MS, USR_LED_PIN, USR_LED_ACTIVE_HIGH, PRESENCE_PIN, PRESENCE_ACTIVE_HIGH, WAKE_PIN, WAKE_ACTIVE_HIGH'
         type: string
         required: false
         default: '{}'
@@ -113,13 +183,27 @@ jobs:
         env:
           BOARD: ${{ inputs.board || 'waveshare-one' }}
           VIDPID: ${{ inputs.vidpid || 'Yubikey5' }}
-          FEATURES: ${{ inputs.features || '' }}
+          FEATURE_ADVERTISE_PQC: ${{ inputs.feature_advertise_pqc || false }}
+          FEATURE_STRONG_PIN: ${{ inputs.feature_strong_pin || false }}
+          FEATURE_PINPLUS: ${{ inputs.feature_pinplus || false }}
+          FEATURE_FIPS_PROFILE: ${{ inputs.feature_fips_profile || false }}
+          FEATURE_ALWAYS_UV: ${{ inputs.feature_always_uv || false }}
+          FEATURE_STRICT_UP: ${{ inputs.feature_strict_up || false }}
+          FEATURE_STRICT_CONFIG: ${{ inputs.feature_strict_config || false }}
+          FEATURE_LARGEBLOB_EXT: ${{ inputs.feature_largeblob_ext || false }}
+          FEATURE_DISPLAY: ${{ inputs.feature_display || false }}
+          FEATURE_PREVIEW_SIGN: ${{ inputs.feature_preview_sign || false }}
+          FEATURE_NO_TOUCH: ${{ inputs.feature_no_touch || false }}
+          FEATURE_FIDO_CONFORMANCE: ${{ inputs.feature_fido_conformance || false }}
+          FEATURE_EA_CONFORMANCE_RPID: ${{ inputs.feature_ea_conformance_rpid || false }}
+          FEATURE_BENCH: ${{ inputs.feature_bench || false }}
+          FEATURE_KEYGEN_BENCH: ${{ inputs.feature_keygen_bench || false }}
+          FEATURE_CORE1_STATS: ${{ inputs.feature_core1_stats || false }}
           NO_DEFAULT_FEATURES: ${{ inputs.no_default_features || false }}
           PARTITION_TABLE: ${{ inputs.partition_table != false }}
           USB_SETTINGS_JSON: ${{ inputs.usb_settings_json || '{}' }}
           FIRMWARE_SETTINGS_JSON: ${{ inputs.firmware_settings_json || '{}' }}
-          LED_SETTINGS_JSON: ${{ inputs.led_settings_json || '{}' }}
-          PRESENCE_SETTINGS_JSON: ${{ inputs.presence_settings_json || '{}' }}
+          BOARD_IO_SETTINGS_JSON: ${{ inputs.board_io_settings_json || '{}' }}
           DISPLAY_SETTINGS_JSON: ${{ inputs.display_settings_json || '{}' }}
           TEST_OTP_SETTINGS_JSON: ${{ inputs.test_otp_settings_json || '{}' }}
         run: |
@@ -155,15 +239,12 @@ jobs:
               "FIRMWARE_SETTINGS_JSON": {
                   "FW_VERSION", "XOSC_DELAY_MULT", "FLASH_SIZE", "KVMAIN",
               },
-              "LED_SETTINGS_JSON": {
+              "BOARD_IO_SETTINGS_JSON": {
                   "LED_KIND", "LED_PIN", "LED_ORDER", "LED_POWER_PIN",
                   "MAX_LEDS", "LED_IDLE_MS", "LED_PROCESSING_MS",
                   "LED_TOUCH_MS", "LED_BOOT_MS", "USR_LED_PIN",
-                  "USR_LED_ACTIVE_HIGH",
-              },
-              "PRESENCE_SETTINGS_JSON": {
-                  "PRESENCE_PIN", "PRESENCE_ACTIVE_HIGH",
-                  "WAKE_PIN", "WAKE_ACTIVE_HIGH",
+                  "USR_LED_ACTIVE_HIGH", "PRESENCE_PIN",
+                  "PRESENCE_ACTIVE_HIGH", "WAKE_PIN", "WAKE_ACTIVE_HIGH",
               },
               "DISPLAY_SETTINGS_JSON": {
                   "PK_DISPLAY_SPI_FREQ_HZ", "PK_DISPLAY_CS", "PK_DISPLAY_DC",
@@ -207,7 +288,32 @@ jobs:
                       raise SystemExit(f"{name} must contain exactly 64 hexadecimal digits")
                   env_values[name] = rendered
 
+          feature_inputs = {
+              "FEATURE_ADVERTISE_PQC": "advertise-pqc",
+              "FEATURE_STRONG_PIN": "strong-pin",
+              "FEATURE_PINPLUS": "pinplus",
+              "FEATURE_FIPS_PROFILE": "fips-profile",
+              "FEATURE_ALWAYS_UV": "always-uv",
+              "FEATURE_STRICT_UP": "strict-up",
+              "FEATURE_STRICT_CONFIG": "strict-config",
+              "FEATURE_LARGEBLOB_EXT": "largeblob-ext",
+              "FEATURE_DISPLAY": "display",
+              "FEATURE_PREVIEW_SIGN": "preview-sign",
+              "FEATURE_NO_TOUCH": "no-touch",
+              "FEATURE_FIDO_CONFORMANCE": "fido-conformance",
+              "FEATURE_EA_CONFORMANCE_RPID": "ea-conformance-rpid",
+              "FEATURE_BENCH": "bench",
+              "FEATURE_KEYGEN_BENCH": "keygen-bench",
+              "FEATURE_CORE1_STATS": "core1-stats",
+          }
+          selected_features = [
+              feature for input_name, feature in feature_inputs.items()
+              if os.environ.get(input_name, "").strip().lower() == "true"
+          ]
+          features = ",".join(selected_features)
+
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write(f"FEATURES={features}\n")
               for name, value in env_values.items():
                   env_file.write(f"{name}={value}\n")
 
@@ -215,7 +321,8 @@ jobs:
           config = {
               "board": board,
               "vidpid": vidpid,
-              "features": os.environ.get("FEATURES", ""),
+              "features": features,
+              "selected_features": selected_features,
               "no_default_features": os.environ.get("NO_DEFAULT_FEATURES") == "true",
               "partition_table": os.environ.get("PARTITION_TABLE") == "true",
               "environment_overrides": {
@@ -228,7 +335,7 @@ jobs:
               encoding="utf-8",
           )
           print(f"Validated build: BOARD={board}, VIDPID={vidpid}")
-          print(f"FEATURES={config['features']!r}")
+          print(f"Selected Cargo features: {config['features'] or '(none)'}")
           print("Additional compile-time overrides: " + (
               ", ".join(sorted(env_values)) if env_values else "(none)"
           ))
@@ -241,7 +348,6 @@ jobs:
         env:
           BOARD: ${{ inputs.board || 'waveshare-one' }}
           VIDPID: ${{ inputs.vidpid || 'Yubikey5' }}
-          FEATURES: ${{ inputs.features || '' }}
           NO_DEFAULT_FEATURES: ${{ inputs.no_default_features || false }}
           PARTITION_TABLE: ${{ inputs.partition_table != false }}
         run: |
