@@ -1,0 +1,437 @@
+name: RP2350-One Windows signing kit
+
+on:
+  push:
+    branches:
+      - setup/windows-rp2350-one-signing
+  workflow_dispatch:
+    inputs:
+      board:
+        description: Target hardware board (BOARD)
+        type: choice
+        required: true
+        default: waveshare-one
+        options:
+          - abrobot-4m
+          - abrobot-16m
+          - romu
+          - seeed-xiao
+          - tenstar-usb
+          - token2-pico
+          - waveshare-one
+          - waveshare-touch-lcd
+      vidpid:
+        description: USB VID/PID identity preset (VIDPID); explicit USB settings below override it
+        type: choice
+        required: true
+        default: Yubikey5
+        options:
+          - RSKey
+          - Pico
+          - Dev
+          - Yubikey5
+          - YubikeyNeo
+          - YubiHSM
+          - NitroHSM
+          - NitroFIDO2
+          - NitroStart
+          - NitroPro
+          - Nitro3
+          - Gnuk
+          - GnuPG
+      features:
+        description: Comma-separated Cargo features (FEATURES); leave blank for no opt-in features
+        type: string
+        required: false
+        default: ''
+      no_default_features:
+        description: Pass --no-default-features to the firmware builder
+        type: boolean
+        required: false
+        default: false
+      partition_table:
+        description: Embed the BOOTSEL storage-protection partition table (recommended)
+        type: boolean
+        required: false
+        default: true
+      usb_settings_json:
+        description: 'Optional JSON object: USB_VID, USB_PID, USB_MANUFACTURER, USB_PRODUCT'
+        type: string
+        required: false
+        default: '{}'
+      firmware_settings_json:
+        description: 'Optional JSON object: FW_VERSION, XOSC_DELAY_MULT, FLASH_SIZE, KVMAIN'
+        type: string
+        required: false
+        default: '{}'
+      led_settings_json:
+        description: 'Optional JSON object: LED_KIND, LED_PIN, LED_ORDER, LED_POWER_PIN, MAX_LEDS, LED_IDLE_MS, LED_PROCESSING_MS, LED_TOUCH_MS, LED_BOOT_MS, USR_LED_PIN, USR_LED_ACTIVE_HIGH'
+        type: string
+        required: false
+        default: '{}'
+      presence_settings_json:
+        description: 'Optional JSON object: PRESENCE_PIN, PRESENCE_ACTIVE_HIGH, WAKE_PIN, WAKE_ACTIVE_HIGH'
+        type: string
+        required: false
+        default: '{}'
+      display_settings_json:
+        description: 'Optional JSON object: PK_DISPLAY_SPI_FREQ_HZ, PK_DISPLAY_CS, PK_DISPLAY_DC, PK_DISPLAY_RST, PK_DISPLAY_BL_PIN, PK_DISPLAY_BL_PWM_SLICE, PK_DISPLAY_BL_PWM_CHANNEL, DISPLAY_TP_CHIP, PK_DISPLAY_TP_RST, PK_DISPLAY_I2C_FREQ_HZ, PK_DISPLAY_INVERT_COLORS, PK_DISPLAY_COLOR_ORDER'
+        type: string
+        required: false
+        default: '{}'
+      test_otp_settings_json:
+        description: 'TEST ONLY: optional JSON object with FAKE_MKEK and/or FAKE_DEVK (64 hex digits); values are embedded in the firmware'
+        type: string
+        required: false
+        default: '{}'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rs-key-windows-signing-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-firmware:
+    name: Build selected firmware configuration
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require the signing-kit branch for manual runs
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/setup/windows-rp2350-one-signing'
+        run: |
+          echo "::error::Select branch setup/windows-rp2350-one-signing in the Use workflow from selector."
+          exit 1
+
+      - name: Validate build inputs and record configuration
+        env:
+          BOARD: ${{ inputs.board || 'waveshare-one' }}
+          VIDPID: ${{ inputs.vidpid || 'Yubikey5' }}
+          FEATURES: ${{ inputs.features || '' }}
+          NO_DEFAULT_FEATURES: ${{ inputs.no_default_features || false }}
+          PARTITION_TABLE: ${{ inputs.partition_table != false }}
+          USB_SETTINGS_JSON: ${{ inputs.usb_settings_json || '{}' }}
+          FIRMWARE_SETTINGS_JSON: ${{ inputs.firmware_settings_json || '{}' }}
+          LED_SETTINGS_JSON: ${{ inputs.led_settings_json || '{}' }}
+          PRESENCE_SETTINGS_JSON: ${{ inputs.presence_settings_json || '{}' }}
+          DISPLAY_SETTINGS_JSON: ${{ inputs.display_settings_json || '{}' }}
+          TEST_OTP_SETTINGS_JSON: ${{ inputs.test_otp_settings_json || '{}' }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          boards = {
+              "abrobot-4m", "abrobot-16m", "romu", "seeed-xiao",
+              "tenstar-usb", "token2-pico", "waveshare-one",
+              "waveshare-touch-lcd",
+          }
+          presets = {
+              "RSKey", "Pico", "Dev", "Yubikey5", "YubikeyNeo",
+              "YubiHSM", "NitroHSM", "NitroFIDO2", "NitroStart",
+              "NitroPro", "Nitro3", "Gnuk", "GnuPG",
+          }
+          board = os.environ["BOARD"]
+          vidpid = os.environ["VIDPID"]
+          if board not in boards:
+              raise SystemExit(f"Unsupported BOARD: {board}")
+          if vidpid not in presets:
+              raise SystemExit(f"Unsupported VIDPID preset: {vidpid}")
+
+          groups = {
+              "USB_SETTINGS_JSON": {
+                  "USB_VID", "USB_PID", "USB_MANUFACTURER", "USB_PRODUCT",
+              },
+              "FIRMWARE_SETTINGS_JSON": {
+                  "FW_VERSION", "XOSC_DELAY_MULT", "FLASH_SIZE", "KVMAIN",
+              },
+              "LED_SETTINGS_JSON": {
+                  "LED_KIND", "LED_PIN", "LED_ORDER", "LED_POWER_PIN",
+                  "MAX_LEDS", "LED_IDLE_MS", "LED_PROCESSING_MS",
+                  "LED_TOUCH_MS", "LED_BOOT_MS", "USR_LED_PIN",
+                  "USR_LED_ACTIVE_HIGH",
+              },
+              "PRESENCE_SETTINGS_JSON": {
+                  "PRESENCE_PIN", "PRESENCE_ACTIVE_HIGH",
+                  "WAKE_PIN", "WAKE_ACTIVE_HIGH",
+              },
+              "DISPLAY_SETTINGS_JSON": {
+                  "PK_DISPLAY_SPI_FREQ_HZ", "PK_DISPLAY_CS", "PK_DISPLAY_DC",
+                  "PK_DISPLAY_RST", "PK_DISPLAY_BL_PIN",
+                  "PK_DISPLAY_BL_PWM_SLICE", "PK_DISPLAY_BL_PWM_CHANNEL",
+                  "DISPLAY_TP_CHIP", "PK_DISPLAY_TP_RST",
+                  "PK_DISPLAY_I2C_FREQ_HZ", "PK_DISPLAY_INVERT_COLORS",
+                  "PK_DISPLAY_COLOR_ORDER",
+              },
+              "TEST_OTP_SETTINGS_JSON": {"FAKE_MKEK", "FAKE_DEVK"},
+          }
+
+          env_values = {}
+          for input_name, allowed in groups.items():
+              raw = os.environ.get(input_name, "{}")
+              try:
+                  values = json.loads(raw)
+              except json.JSONDecodeError as exc:
+                  raise SystemExit(f"{input_name} must be valid JSON: {exc}")
+              if not isinstance(values, dict):
+                  raise SystemExit(f"{input_name} must be a JSON object")
+              unknown = set(values) - allowed
+              if unknown:
+                  raise SystemExit(
+                      f"Unsupported key(s) in {input_name}: {', '.join(sorted(unknown))}"
+                  )
+              for name, value in values.items():
+                  if value is None:
+                      continue
+                  if isinstance(value, bool):
+                      rendered = "true" if value else "false"
+                  elif isinstance(value, (str, int, float)):
+                      rendered = str(value)
+                  else:
+                      raise SystemExit(f"{name} must be a string, number, or boolean")
+                  if "\n" in rendered or "\r" in rendered or "\x00" in rendered:
+                      raise SystemExit(f"{name} cannot contain newline or NUL characters")
+                  if rendered == "":
+                      continue
+                  if name in {"FAKE_MKEK", "FAKE_DEVK"} and not re.fullmatch(r"[0-9a-fA-F]{64}", rendered):
+                      raise SystemExit(f"{name} must contain exactly 64 hexadecimal digits")
+                  env_values[name] = rendered
+
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              for name, value in env_values.items():
+                  env_file.write(f"{name}={value}\n")
+
+          sensitive = {"FAKE_MKEK", "FAKE_DEVK"}
+          config = {
+              "board": board,
+              "vidpid": vidpid,
+              "features": os.environ.get("FEATURES", ""),
+              "no_default_features": os.environ.get("NO_DEFAULT_FEATURES") == "true",
+              "partition_table": os.environ.get("PARTITION_TABLE") == "true",
+              "environment_overrides": {
+                  key: ("<configured; value redacted>" if key in sensitive else value)
+                  for key, value in sorted(env_values.items())
+              },
+          }
+          Path("dist/build-config.json").write_text(
+              json.dumps(config, indent=2, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+          print(f"Validated build: BOARD={board}, VIDPID={vidpid}")
+          print(f"FEATURES={config['features']!r}")
+          print("Additional compile-time overrides: " + (
+              ", ".join(sorted(env_values)) if env_values else "(none)"
+          ))
+          PY
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      - name: Build selected firmware and wipe utility
+        env:
+          BOARD: ${{ inputs.board || 'waveshare-one' }}
+          VIDPID: ${{ inputs.vidpid || 'Yubikey5' }}
+          FEATURES: ${{ inputs.features || '' }}
+          NO_DEFAULT_FEATURES: ${{ inputs.no_default_features || false }}
+          PARTITION_TABLE: ${{ inputs.partition_table != false }}
+        run: |
+          set -euo pipefail
+          nix develop -c bash -euo pipefail -c '
+            build_args=()
+            if [[ "$NO_DEFAULT_FEATURES" == "true" ]]; then
+              build_args+=(--no-default-features)
+            fi
+            if [[ "$PARTITION_TABLE" != "true" ]]; then
+              build_args+=(--no-partition-table)
+            fi
+            bash scripts/build.sh "${build_args[@]}"
+            cargo build --locked --release -p rsk-wipe
+          '
+
+      - name: Stage and checksum unsigned images
+        run: |
+          set -euo pipefail
+          test -s target/trustzone/combined.elf
+          test -s target/trustzone/combined.uf2
+          test -s target/thumbv8m.main-none-eabihf/release/rsk-wipe
+          cp target/trustzone/combined.elf dist/firmware.elf
+          cp target/trustzone/combined.uf2 dist/firmware.uf2
+          cp target/thumbv8m.main-none-eabihf/release/rsk-wipe dist/rsk-wipe.elf
+          (cd dist && sha256sum firmware.elf firmware.uf2 rsk-wipe.elf > SHA256SUMS)
+
+      - name: Upload unsigned build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rs-key-unsigned-build
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  build-windows-picotool:
+    name: Build patched Windows picotool
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - name: Checkout RS-Key sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build picotool with ECDSA fix and regression tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sdkDir = Join-Path $env:RUNNER_TEMP "pico-sdk"
+          $toolDir = Join-Path $env:RUNNER_TEMP "picotool"
+          $buildDir = Join-Path $toolDir "build"
+
+          git clone --depth 1 --branch 2.3.1 https://github.com/raspberrypi/pico-sdk.git $sdkDir
+          if ($LASTEXITCODE -ne 0) { throw "Could not clone pico-sdk 2.3.1." }
+          git -C $sdkDir submodule update --init lib/mbedtls
+          if ($LASTEXITCODE -ne 0) { throw "Could not initialize the pico-sdk mbedtls submodule." }
+
+          git clone --depth 1 --branch 2.3.1 --recurse-submodules https://github.com/raspberrypi/picotool.git $toolDir
+          if ($LASTEXITCODE -ne 0) { throw "Could not clone picotool 2.3.1." }
+          # Apply the ECDSA fixes by exact source substitutions and verify the
+          # expected 2.3.1 source fragments are each present exactly once.
+          $wrapperPath = Join-Path $toolDir "bintool\mbedtls_wrapper.c"
+          $wrapperSource = Get-Content -LiteralPath $wrapperPath -Raw
+          $wrapperEdits = @(
+            [pscustomobject]@{ Old = "if (r[i] != 0) {"; New = "if (r[i] != 0 || (r[i + 1] & 0x80)) {" },
+            [pscustomobject]@{ Old = "if (s[i] != 0) {"; New = "if (s[i] != 0 || (s[i + 1] & 0x80)) {" },
+            [pscustomobject]@{ Old = "memcpy(r + (32 - b2), sig->der + 4, (32 - b2));"; New = "memcpy(r + (32 - b2), sig->der + 4, b2);" },
+            [pscustomobject]@{ Old = "memcpy(s + (32 - b3), sig->der + 6 + b2, (32 - b3));"; New = "memcpy(s + (32 - b3), sig->der + 6 + b2, b3);" }
+          )
+          foreach ($edit in $wrapperEdits) {
+            $matches = [regex]::Matches($wrapperSource, [regex]::Escape($edit.Old))
+            if ($matches.Count -ne 1) { throw "Expected exactly one picotool source match for: $($edit.Old) (found $($matches.Count))." }
+            $wrapperSource = $wrapperSource.Replace($edit.Old, $edit.New)
+          }
+          [IO.File]::WriteAllText($wrapperPath, $wrapperSource, [Text.UTF8Encoding]::new($false))
+
+          $bintoolPath = Join-Path $toolDir "bintool\bintool.cpp"
+          $bintoolSource = Get-Content -LiteralPath $bintoolPath -Raw
+          $sigDeclaration = "        signature_t sig;"
+          $matches = [regex]::Matches($bintoolSource, [regex]::Escape($sigDeclaration))
+          if ($matches.Count -ne 1) { throw "Expected exactly one uninitialized signature_t declaration (found $($matches.Count))." }
+          $bintoolSource = $bintoolSource.Replace($sigDeclaration, "        signature_t sig{};")
+          $verifyLine = "        uint32_t err = verify_signature_secp256k1(&sig, &public_key, &sha256);"
+          $verifyPattern = '        sign_sha256\(entropy, sizeof\(entropy\), &sha256, &public_key, &private_key, &sig\);\r?\n        dumper\("SIG", sig\);(?:\r?\n){2}        uint32_t err = verify_signature_secp256k1\(&sig, &public_key, &sha256\);'
+          $verifyMatches = [regex]::Matches($bintoolSource, $verifyPattern)
+          if ($verifyMatches.Count -ne 1) { throw "Expected exactly one signing-flow verification block (found $($verifyMatches.Count))." }
+          $verifyBlock = $verifyMatches[0].Value
+          $insertion = "        // Verify the raw signature that is published, not the cached DER." + [Environment]::NewLine + "        sig.der_len = 0;" + [Environment]::NewLine + $verifyLine
+          $updatedVerifyBlock = $verifyBlock.Replace($verifyLine, $insertion)
+          $bintoolSource = $bintoolSource.Replace($verifyBlock, $updatedVerifyBlock)
+          [IO.File]::WriteAllText($bintoolPath, $bintoolSource, [Text.UTF8Encoding]::new($false))
+
+          Copy-Item "$env:GITHUB_WORKSPACE\nix\picotool-signature-tests.c" "$toolDir\rsk-signature-tests.c"
+          $testSource = Get-Content "$toolDir\rsk-signature-tests.c" -Raw
+          $testSource = $testSource.Replace("#include <stdio.h>", "#include <stdio.h>" + [Environment]::NewLine + "#include <stdlib.h>")
+          Set-Content -Path "$toolDir\rsk-signature-tests.c" -Value $testSource -Encoding ascii
+          Add-Content -Path "$toolDir\CMakeLists.txt" -Value @'
+
+          add_executable(rsk-signature-tests rsk-signature-tests.c)
+          target_link_libraries(rsk-signature-tests PRIVATE bintool)
+          '@
+
+          $cmakeArgs = @(
+            "-S", $toolDir,
+            "-B", $buildDir,
+            "-G", "Visual Studio 17 2022",
+            "-A", "x64",
+            "-DPICO_SDK_PATH=$sdkDir",
+            "-DPICOTOOL_NO_LIBUSB=ON",
+            "-DUSE_PRECOMPILED=ON",
+            "-DCMAKE_BUILD_TYPE=Release"
+          )
+          & cmake @cmakeArgs
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure failed." }
+
+          cmake --build $buildDir --config Release --target picotool rsk-signature-tests --parallel 2
+          if ($LASTEXITCODE -ne 0) { throw "Windows picotool build failed." }
+
+          $testExe = Join-Path $buildDir "Release\rsk-signature-tests.exe"
+          $picotoolExe = Join-Path $buildDir "Release\picotool.exe"
+          if (-not (Test-Path $testExe)) { throw "Signature regression test executable was not produced." }
+          if (-not (Test-Path $picotoolExe)) { throw "picotool.exe was not produced." }
+
+          & $testExe
+          if ($LASTEXITCODE -ne 0) { throw "ECDSA DER/RAW regression tests failed." }
+
+          $sealHelp = & $picotoolExe help seal 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0 -or $sealHelp -notmatch "--sign" -or $sealHelp -notmatch "--hash") {
+            throw "The built picotool does not expose signing and hashing support."
+          }
+
+          & $picotoolExe version
+          if ($LASTEXITCODE -ne 0) { throw "picotool version check failed." }
+
+          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\dist" | Out-Null
+          Copy-Item $picotoolExe "$env:GITHUB_WORKSPACE\dist\picotool.exe"
+
+      - name: Upload Windows picotool
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-picotool
+          path: dist/picotool.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  assemble-kit:
+    name: Assemble Windows signing kit
+    needs:
+      - build-firmware
+      - build-windows-picotool
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download unsigned build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rs-key-unsigned-build
+          path: downloaded/firmware
+
+      - name: Download Windows picotool
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-picotool
+          path: downloaded/picotool
+
+      - name: Assemble and checksum kit
+        run: |
+          set -euo pipefail
+          kit="dist/RS-Key-Windows-Signing-Kit"
+          mkdir -p "$kit/scripts"
+          cp downloaded/firmware/* "$kit/"
+          cp downloaded/picotool/picotool.exe "$kit/picotool.exe"
+          cp scripts/New-RSKey-SigningKey.ps1 "$kit/scripts/"
+          cp scripts/Sign-RSKey-RP2350-One.ps1 "$kit/scripts/"
+          cp docs/Windows-RP2350-One-Signing.md "$kit/README.md"
+          (cd dist && zip -qr RS-Key-Windows-Signing-Kit.zip RS-Key-Windows-Signing-Kit)
+          (cd dist && sha256sum RS-Key-Windows-Signing-Kit.zip > RS-Key-Windows-Signing-Kit.zip.sha256)
+
+      - name: Upload Windows signing kit
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: RS-Key Windows signing kit
+          path: |
+            dist/RS-Key-Windows-Signing-Kit.zip
+            dist/RS-Key-Windows-Signing-Kit.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
