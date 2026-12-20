@@ -3,6 +3,7 @@ name: RP2350-One Windows signing kit
 on:
   push:
     branches:
+      - main
       - setup/windows-rp2350-one-signing
   workflow_dispatch:
     inputs:
