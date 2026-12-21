@@ -1,0 +1,112 @@
+name: Sync main into Windows signing branch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: sync-main-to-windows-rp2350-one-signing
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Merge main into Windows signing branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Require manual run from the Windows signing branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/windows-rp2350-one-signing" ]]; then
+            echo "::error::Run this workflow with windows-rp2350-one-signing selected as the branch."
+            exit 1
+          fi
+
+      - name: Checkout Windows signing branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: windows-rp2350-one-signing
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Configure merge identity
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Merge origin/main without overwriting custom changes
+        id: merge
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git fetch --no-tags origin \
+            +refs/heads/main:refs/remotes/origin/main \
+            +refs/heads/windows-rp2350-one-signing:refs/remotes/origin/windows-rp2350-one-signing
+
+          # Do not proceed from a stale checkout if the target branch moved.
+          if [[ "$(git rev-parse HEAD)" != "$(git rev-parse origin/windows-rp2350-one-signing)" ]]; then
+            echo "::error::The Windows signing branch changed during checkout. Rerun the workflow."
+            exit 1
+          fi
+
+          if git merge-base --is-ancestor origin/main HEAD; then
+            echo "main is already included in windows-rp2350-one-signing."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if ! git merge --no-edit --no-ff origin/main; then
+            git merge --abort || true
+            echo "::error::Merge conflict or merge failure. No changes were pushed."
+            exit 1
+          fi
+
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "Merged main at $(git rev-parse origin/main)."
+          echo "New merge commit: $(git rev-parse HEAD)"
+
+      - name: Push the successful merge
+        if: steps.merge.outputs.changed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git push origin HEAD:refs/heads/windows-rp2350-one-signing
+
+      - name: Dispatch the firmware build
+        if: steps.merge.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh workflow run rp2350-one-windows-signing.yml \
+            --ref windows-rp2350-one-signing \
+            -f board=waveshare-one \
+            -f vidpid=Yubikey5 \
+            -f feature_advertise_pqc=true \
+            -f feature_strong_pin=true \
+            -f feature_pinplus=false \
+            -f feature_fips_profile=false \
+            -f feature_always_uv=false \
+            -f feature_strict_up=true \
+            -f feature_strict_config=true \
+            -f feature_largeblob_ext=false \
+            -f feature_display=false \
+            -f feature_preview_sign=false \
+            -f feature_no_touch=false \
+            -f feature_fido_conformance=false \
+            -f feature_ea_conformance_rpid=false \
+            -f feature_bench=false \
+            -f feature_keygen_bench=false \
+            -f feature_core1_stats=false \
+            -f no_default_features=false \
+            -f partition_table=true
+
+          echo "Firmware build workflow dispatched on windows-rp2350-one-signing."
