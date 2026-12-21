@@ -109,7 +109,40 @@ fn halt_incomplete_image() -> ! {
     }
 }
 
+/// Close RP2350's Secure-software debug override on every processor cold-reset
+/// epoch. The OTP DEBUG_DISABLE fuses suppress the ROM default, but Secure code
+/// can override that policy through DEBUGEN; lock every DEBUGEN bit after
+/// clearing it so no later app code can reopen the debug ports before reset.
+fn enforce_runtime_debug_lock() {
+    const DEBUGEN_MASK: u32 = 0x0000_010F;
+
+    let debugen = rp_pac::OTP.debugen();
+    let mut debugen_value = debugen.read();
+    debugen_value.0 &= !DEBUGEN_MASK;
+    debugen.write_value(debugen_value);
+    cortex_m::asm::dsb();
+    cortex_m::asm::isb();
+
+    if debugen.read().0 & DEBUGEN_MASK != 0 {
+        halt_incomplete_image();
+    }
+
+    let debugen_lock = rp_pac::OTP.debugen_lock();
+    let mut lock_value = debugen_lock.read();
+    lock_value.0 |= DEBUGEN_MASK;
+    debugen_lock.write_value(lock_value);
+    cortex_m::asm::dsb();
+    cortex_m::asm::isb();
+
+    if debugen.read().0 & DEBUGEN_MASK != 0
+        || debugen_lock.read().0 & DEBUGEN_MASK != DEBUGEN_MASK
+    {
+        halt_incomplete_image();
+    }
+}
+
 pub fn start() {
+    enforce_runtime_debug_lock();
     unsafe extern "C" {
         static __rsk_ns_image_len: u8;
     }

@@ -43,12 +43,12 @@ on:
         description: 'Advertise ML-DSA-87/-65/-44 algorithms in FIDO getInfo'
         type: boolean
         required: false
-        default: false
+        default: true
       feature_strong_pin:
         description: 'Require a six-character minimum FIDO PIN and reject common patterns'
         type: boolean
         required: false
-        default: false
+        default: true
       feature_pinplus:
         description: 'Use Token2 PIN+ complexity rules (takes precedence over strong-pin)'
         type: boolean
@@ -68,12 +68,12 @@ on:
         description: 'Require physical presence for silent getAssertion probes'
         type: boolean
         required: false
-        default: false
+        default: true
       feature_strict_config:
         description: 'Require authorization for protected configuration writes'
         type: boolean
         required: false
-        default: false
+        default: true
       feature_largeblob_ext:
         description: 'Enable the CTAP 2.3 per-credential largeBlob extension'
         type: boolean
@@ -183,13 +183,13 @@ jobs:
         env:
           BOARD: ${{ inputs.board || 'waveshare-one' }}
           VIDPID: ${{ inputs.vidpid || 'Yubikey5' }}
-          FEATURE_ADVERTISE_PQC: ${{ inputs.feature_advertise_pqc || false }}
-          FEATURE_STRONG_PIN: ${{ inputs.feature_strong_pin || false }}
+          FEATURE_ADVERTISE_PQC: ${{ inputs.feature_advertise_pqc || github.event_name == 'push' }}
+          FEATURE_STRONG_PIN: ${{ inputs.feature_strong_pin || github.event_name == 'push' }}
           FEATURE_PINPLUS: ${{ inputs.feature_pinplus || false }}
           FEATURE_FIPS_PROFILE: ${{ inputs.feature_fips_profile || false }}
           FEATURE_ALWAYS_UV: ${{ inputs.feature_always_uv || false }}
-          FEATURE_STRICT_UP: ${{ inputs.feature_strict_up || false }}
-          FEATURE_STRICT_CONFIG: ${{ inputs.feature_strict_config || false }}
+          FEATURE_STRICT_UP: ${{ inputs.feature_strict_up || github.event_name == 'push' }}
+          FEATURE_STRICT_CONFIG: ${{ inputs.feature_strict_config || github.event_name == 'push' }}
           FEATURE_LARGEBLOB_EXT: ${{ inputs.feature_largeblob_ext || false }}
           FEATURE_DISPLAY: ${{ inputs.feature_display || false }}
           FEATURE_PREVIEW_SIGN: ${{ inputs.feature_preview_sign || false }}
