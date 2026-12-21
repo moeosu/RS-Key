@@ -89,7 +89,7 @@ Keys: `FAKE_MKEK`, `FAKE_DEVK`. Each value must be exactly 64 hexadecimal digits
 
 The complete parameter descriptions and valid ranges are in [Build options](build.md). The workflow validates the JSON keys, converts checked features into Cargo's comma-separated `FEATURES` value, and records the selected configuration in `build-config.json` inside the downloaded kit. Test-only OTP substitute values are redacted from that metadata.
 
-When this branch is pushed, the workflow also runs automatically with the same defaults: `BOARD=waveshare-one`, `VIDPID=Yubikey5`, and all feature checkboxes unchecked (empty `FEATURES`).
+This workflow is manual-only: commits and pushes to this branch do not start a build. To build, select **RP2350-One Windows signing kit** under Actions and click **Run workflow**. All Cargo feature checkboxes are unchecked by default, so the default build uses an empty `FEATURES` list.
 
 ## 2. Get the kit
 
